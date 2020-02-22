@@ -12926,3 +12926,5 @@ mfgaloisprojrep(GEN mf, GEN F, long prec)
   else pari_err_IMPL("mfgaloisprojrep for types other than A4 and S4");
   return gerepilecopy(av, search_solvable(LG, mf, F, prec));
 }
+
+/* Find all eta quotients */

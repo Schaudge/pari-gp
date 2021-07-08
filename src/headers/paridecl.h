@@ -2044,7 +2044,7 @@ GEN     zv_diagonal(GEN x);
 
 /* amt.c */
 
-GEN zMs_complex_simplify(GEN C);
+GEN KzMs_simplify(GEN C);
 
 /* anal.c */
 

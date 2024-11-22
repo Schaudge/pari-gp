@@ -2616,15 +2616,33 @@ unpack_FB(FB_t *F, GEN P)
     F->subFB = gel(P,8);
 }
 
-static void
-small_norm(RELCACHE_t *cache, FB_t *F, GEN nf, long Nrelid, FACT *fact, long j0)
+GEN
+bnfinit_FP_worker(GEN INI, GEN PF, GEN nf, long Nrelid, GEN rex, long jid0, long e0)
 {
-  const long N = nf_get_degree(nf);
+  pari_sp av = avma;
+  FB_t F;
   FP_t fp;
-  pari_sp av;
+  FACT * fact;
+  long Nsmall = 0, Nfact = 0, res, N = nf_get_degree(nf), jid = itos(gel(INI,3));
+  GEN vec = zerovec(Nrelid);
+  GEN I = gel(INI,1), NI = gel(INI,2);
+  if (isintzero(rex)) rex = NULL;
+  unpack_FB(&F, PF);
+  F.ballvol = ballvol(N);
+  minim_alloc(N+1, &fp.q, &fp.x, &fp.y, &fp.z, &fp.v);
+  fact = (FACT*)stack_malloc((F.KC+1)*sizeof(FACT));
+  res = Fincke_Pohst_ideal_par(vec, &F, nf, I, NI, fact, Nrelid, &fp, rex, jid, jid0, e0, &Nsmall, &Nfact);
+  return gerepilecopy(av, mkvec2(vec, mkvecsmall3(res, Nsmall, Nfact)));
+}
+
+static void
+small_norm(RELCACHE_t *cache, FB_t *F, GEN nf, long Nrelid, long j0)
+{
   GEN L_jid = F->L_jid, Np0 = NULL, p0 = j0? gel(F->LP,j0): NULL;
-  long Nsmall, Nfact, n = lg(L_jid), e0 = 0;
+  long Nsmall, Nfact, n = lg(L_jid)-1, e0 = 0;
   pari_timer T;
+  long nt = mt_nbthreads();
+  GEN worker, vec = cgetg(nt+1, t_VEC);
 
   if (DEBUGLEVEL)
   {
@@ -2634,33 +2652,48 @@ small_norm(RELCACHE_t *cache, FB_t *F, GEN nf, long Nrelid, FACT *fact, long j0)
     if (p0) err_printf("Look in p0 = %Ps\n", vecslice(p0,1,4));
   }
   Nsmall = Nfact = 0;
-  minim_alloc(N+1, &fp.q, &fp.x, &fp.y, &fp.z, &fp.v);
   if (p0)
   {
-    GEN n = pr_norm(p0);
-    e0 = logint0(sqri(pr_norm(veclast(F->LP))), n, NULL);
+    GEN N0 = pr_norm(p0);
+    e0 = logint0(sqri(pr_norm(veclast(F->LP))), N0, NULL);
     p0 = idealpows(nf, p0, e0);
-    Np0 = powiu(n,e0);
+    Np0 = powiu(N0, e0);
   }
-  for (av = avma; --n; set_avma(av))
+  worker = snm_closure(is_entry("_bnfinit_FP_worker"),
+           mkcol6(pack_FB(F,0), nf, stoi(maxtry_FACT), gen_0, stoi(j0), stoi(e0)));
+  while(n)
   {
-    long j = L_jid[n];
-    GEN id = gel(F->LP, j), Nid;
-    if (DEBUGLEVEL>1)
-      err_printf("\n*** Ideal no %ld: %Ps\n", j, vecslice(id,1,4));
-    if (p0)
+    GEN VB;
+    long k, m = minss(n, nt);
+    for (k = 1; k <= m; k++, n--)
     {
-      if (j == j0)
-      { /* avoid trivial relation */
-        long e = pr_get_e(id);
-        if ((e0 + 1) % e == 0 && e * pr_get_f(id) == N) continue;
-      }
-      Nid = mulii(Np0, pr_norm(id)); id = idealmul(nf, p0, id);
+      long j = L_jid[n];
+      GEN id = gel(F->LP,j), Nid;
+      if (p0)
+      { Nid = mulii(Np0, pr_norm(id)); id = idealmul(nf, p0, id); }
+      else
+      { Nid = pr_norm(id); id = pr_hnf(nf, id); }
+      gel(vec,k) = mkvec3(id, Nid, stoi(j));
     }
-    else
-    { Nid = pr_norm(id); id = pr_hnf(nf, id);}
-    if (Fincke_Pohst_ideal(cache, F, nf, id, Nid, fact, Nrelid, &fp,
-                           NULL, j, j0, e0, &Nsmall, &Nfact)) break;
+    setlg(vec,k);
+    VB = gen_parapply(worker,vec);
+    for (k = 1; k <= m; k++)
+    {
+      GEN B = gel(VB,k), B1 = gel(B,1), B2 = gel(B,2);
+      long i, lB = lg(B1), cnt=0;
+      Nsmall += B2[2]; Nfact += B2[3];
+      for (i = 1; i<lB && !isintzero(gel(B1,i)) && cnt < Nrelid; i++)
+      {
+        GEN Bi = gel(B1,i), R = gel(Bi,1), gx = gel(Bi,3);
+        long nz = itos(gel(Bi,2));
+        if (cache->last < cache->end)
+        {
+          cnt++;
+          add_rel(cache, F, R, nz, gx, 0);
+        }
+      }
+      if (cache->last >= cache->end) { n = 0; break; }
+    }
   }
   if (DEBUGLEVEL && Nsmall)
   {
@@ -2691,13 +2724,12 @@ get_random_ideal(FB_t *F, GEN nf, GEN ex)
 }
 
 static void
-rnd_rel(RELCACHE_t *cache, FB_t *F, GEN nf, FACT *fact)
+rnd_rel(RELCACHE_t *cache, FB_t *F, GEN nf)
 {
   pari_timer T;
-  GEN L_jid = F->L_jid, R, NR, ex;
-  long i, l = lg(L_jid), Nfact = 0;
-  FP_t fp;
-  pari_sp av;
+  GEN L_jid = F->L_jid, R, ex;
+  long k, l = lg(L_jid), Nfact = 0, Nsmall = 0;
+  GEN worker, vec, VB, NR;
 
   if (DEBUGLEVEL) {
     timer_start(&T);
@@ -2707,18 +2739,42 @@ rnd_rel(RELCACHE_t *cache, FB_t *F, GEN nf, FACT *fact)
   ex = cgetg(lg(F->subFB), t_VECSMALL);
   R = get_random_ideal(F, nf, ex); /* random product from subFB */
   NR = ZM_det_triangular(R);
-  minim_alloc(nf_get_degree(nf)+1, &fp.q, &fp.x, &fp.y, &fp.z, &fp.v);
-  for (av = avma, i = 1; i < l; i++, set_avma(av))
-  { /* try P[j] * base */
-    long j = L_jid[i];
-    GEN P = gel(F->LP, j), Nid = mulii(NR, pr_norm(P));
-    if (DEBUGLEVEL>1) err_printf("\n*** Ideal %ld: %Ps\n", j, vecslice(P,1,4));
-    if (Fincke_Pohst_ideal(cache, F, nf, idealHNF_mul(nf, R, P), Nid, fact,
-          RND_REL_RELPID, &fp, ex, j, 0, 0, NULL, &Nfact)) break;
+  worker = snm_closure(is_entry("_bnfinit_FP_worker"),
+           mkcol6(pack_FB(F,1), nf, stoi(maxtry_FACT), ex, gen_0, gen_0));
+  vec = cgetg(l, t_VEC);
+  for (k = 1; k < l; k++)
+  {
+    long j = L_jid[k];
+    GEN id = gel(F->LP,j), Nid;
+    Nid = mulii(NR, pr_norm(id)); id = idealmul(nf, R, id);
+    gel(vec,k) = mkvec3(id, Nid, stoi(j));
   }
+  VB = gen_parapply(worker,vec);
+  for (k = 1; k < l; k++)
+  {
+    GEN B = gel(VB,k), B1 = gel(B,1), B2 = gel(B,2);
+    long i, lB = lg(B1), cnt = 0;
+    Nsmall += B2[2]; Nfact += B2[3];
+    for (i = 1; i<lB && !isintzero(gel(B1,i)) && cnt < RND_REL_RELPID; i++)
+    {
+      GEN Bi = gel(B1,i), R = gel(Bi,1), gx = gel(Bi,3);
+      long nz = itos(gel(Bi,2));
+      if (cache->last < cache->end)
+      {
+        cnt++;
+        add_rel(cache, F, R, nz, gx, 1);
+      }
+    }
+    if (cache->last >= cache->end) break;
+  }
+
   if (DEBUGLEVEL)
   {
-    if (Nfact) err_printf("\n");
+    if (DEBUGLEVEL == 1)
+    { if (Nfact) err_printf("\n"); }
+    else
+      err_printf("  \nnb. fact./nb. small norm = %ld/%ld = %.3f\n",
+                  Nfact,Nsmall,((double)Nfact)/Nsmall);
     if (timer_get(&T)>=0) timer_printf(&T,"rnd_rel");
   }
 }
@@ -3980,7 +4036,7 @@ START:
             }
           setlg(F.L_jid, k);
         }
-        if (lg(F.L_jid) > 1) small_norm(&cache, &F, nf, Nrelid, fact, j);
+        if (lg(F.L_jid) > 1) small_norm(&cache, &F, nf, Nrelid, j);
         F.L_jid = F.perm; set_avma(av3);
         if (!A && cache.last != last) small_fail = 0; else small_fail++;
         if (LIE)
@@ -4003,7 +4059,7 @@ START:
         else if (!(nreldep % F.MAXDEPSFB))
           F.sfb_chg = sfb_CHANGE;
         if (F.sfb_chg && !subFB_change(&F)) goto START;
-        rnd_rel(&cache, &F, nf, fact);
+        rnd_rel(&cache, &F, nf);
         F.L_jid = F.perm;
       }
       if (DEBUGLEVEL) timer_start(&T);

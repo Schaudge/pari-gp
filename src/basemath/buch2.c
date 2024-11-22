@@ -2447,14 +2447,14 @@ fact_update(GEN R, FB_t *F, long ipr, GEN c)
 }
 
 static long
-Fincke_Pohst_ideal(RELCACHE_t *cache, FB_t *F, GEN nf, GEN I, GEN NI,
+Fincke_Pohst_ideal_both(RELCACHE_t *cache, GEN V, FB_t *F, GEN nf, GEN I, GEN NI,
   FACT *fact, long Nrelid, FP_t *fp, GEN rex, long jid, long jid0, long e0,
   long *Nsmall, long *Nfact)
 {
   pari_sp av;
   GEN G = nf_get_G(nf), G0 = nf_get_roundG(nf), r, u, gx, cgx, inc, ideal;
   long prec = nf_get_prec(nf), N = nf_get_degree(nf);
-  long j, k, skipfirst, relid = 0, try_factor = 0;
+  long j, k, skipfirst, relid = 0, try_factor = 0, rel = 1;
   long try_elt = 0, maxtry_ELEMENT = 4*maxtry_FACT*maxtry_FACT;
   double BOUND, B1, B2;
 
@@ -2557,17 +2557,63 @@ Fincke_Pohst_ideal(RELCACHE_t *cache, FB_t *F, GEN nf, GEN I, GEN NI,
       }
     }
     if (DEBUGLEVEL && Nfact) (*Nfact)++;
-    /* make sure we get maximal rank first, then allow all relations */
-    if (add_rel(cache, F, R, nz, gx, rex? 1: 0) <= 0)
-    { /* probably Q-dependent from previous ones: forget it */
-      if (DEBUGLEVEL>1) err_printf("*");
-      continue;
-    }
-    if (cache->last >= cache->end) return 1; /* we have enough */
+    if (cache)
+    {
+      /* make sure we get maximal rank first, then allow all relations */
+      if (add_rel(cache, F, R, nz, gx, rex? 1: 0) <= 0)
+      { /* probably Q-dependent from previous ones: forget it */
+        if (DEBUGLEVEL>1) err_printf("*");
+        continue;
+      }
+      if (cache->last >= cache->end) return 1; /* we have enough */
+    } else
+      gel(V,rel++) = gerepilecopy(av, mkvec3(R, stoi(nz), gx));
+    av = avma;
     if (++relid == Nrelid) break;
   }
   END_Fincke_Pohst_ideal:
   return 0;
+}
+
+static long
+Fincke_Pohst_ideal(RELCACHE_t *cache, FB_t *F, GEN nf, GEN I, GEN NI,
+  FACT *fact, long Nrelid, FP_t *fp, GEN rex, long jid, long jid0, long e0,
+  long *Nsmall, long *Nfact)
+{
+  return Fincke_Pohst_ideal_both(cache, NULL,
+    F, nf, I, NI, fact, Nrelid, fp, rex, jid, jid0, e0, Nsmall, Nfact);
+}
+
+static long
+Fincke_Pohst_ideal_par(GEN V, FB_t *F, GEN nf, GEN I, GEN NI,
+  FACT *fact, long Nrelid, FP_t *fp, GEN rex, long jid, long jid0, long e0,
+  long *Nsmall, long *Nfact)
+{
+  return Fincke_Pohst_ideal_both(NULL, V,
+    F, nf, I, NI, fact, Nrelid, fp, rex, jid, jid0, e0, Nsmall, Nfact);
+}
+
+static GEN
+pack_FB(FB_t *F, long s)
+{
+  return mkvecn(s ? 8: 7, F->FB, F->LP, F->LV, F->iLP, F->idealperm, F->prodZ,
+           mkvecsmall3(F->KC,F->KCZ,F->KCZ2), F->subFB);
+}
+
+static void
+unpack_FB(FB_t *F, GEN P)
+{
+  F->FB = gel(P,1);
+  F->LP = gel(P,2);
+  F->LV = gel(P,3);
+  F->iLP = gel(P,4);
+  F->idealperm = gel(P,5);
+  F->prodZ = gel(P,6);
+  F->KC = mael(P,7,1);
+  F->KCZ = mael(P,7,2);
+  F->KCZ2 = mael(P,7,3);
+  if (lg(P) > 8)
+    F->subFB = gel(P,8);
 }
 
 static void

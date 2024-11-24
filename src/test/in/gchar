@@ -1,4 +1,4 @@
-default(parisize,"10M"); \\ 8M overflows
+default(parisize,"14M"); \\ 12M overflows
 
 gcharinit(bnfinit('y),1);
 

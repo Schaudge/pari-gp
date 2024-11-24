@@ -1,4 +1,4 @@
-default(parisize,"22M"); \\ overflows 20M
+default(parisize,"24M"); \\ overflows 22M
 bnf=bnfinit(x^3-2); S=idealfactor(bnf,2*3*5*7)[,1];
 B=bnfsunit(bnf,S);
 B[1]

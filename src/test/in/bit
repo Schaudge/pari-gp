@@ -30,3 +30,8 @@ bittest(-1,10)
 bitneg(-2,64)
 bitneg(1,-2)
 bitneg(1,128)
+
+N=100;
+x=2^N; forprime(p=2,N-1,bitset(~x,p)); vecextract([0..N],x)
+for(i=0,N-1,bitflip(~x,i));  vecextract([0..N],x)
+for(i=0,N-1,if(!isprime(i),bitclear(~x,i))); vecextract([0..N],x)

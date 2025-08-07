@@ -2637,6 +2637,214 @@ makeCLvec(long ell, GEN X, GEN Xinf, GEN field, long s)
 }
 
 /**********************************************************************/
+/*                       Cpq (p, q distinct primes)                   */
+/**********************************************************************/
+
+static long
+isCp(GEN D, long p)
+{
+  GEN fa, lpr, liex;
+  long lfa, i;
+  if (cmpis(D, 2*p + 1) <= 0) return 0;
+  fa = Z_factor(D); lpr = gel(fa, 1); liex = gel(fa, 2);
+  lfa = lg(lpr);
+  for (i = 1; i < lfa; i++)
+  {
+    GEN q = gel(lpr, i);
+    long e = itou(gel(liex, i));
+    if (gequalgs(q, p)) { if (e != 2*(p - 1)) return 0; }
+    else if (smodis(q, p) != 1 || e != p - 1) return 0;
+  }
+  return 1;
+}
+
+static GEN
+nfsort(GEN L)
+{
+  long lL = lg(L), i;
+  GEN LD = cgetg(lL, t_VEC), R = cgetg(lL, t_VEC), LDS = cgetg(lL, t_VEC), V;
+  for (i = 1; i < lL; i++) gel(LD, i) = absi(nfdisc(gel(L, i)));
+  V = vecsort0(LD, NULL, 1);
+  for (i = 1; i < lL; i++)
+  {
+    long j = V[i];
+    gel(R, i) = gel(L, j); gel(LDS, i) = gel(LD, j);
+  }
+  return mkvec2(R, LDS);
+}
+
+static GEN
+nfshort(GEN L, GEN LD, GEN Y)
+{
+  long ct = lg(LD) - 1, i;
+  for (i = 1; i <= ct; i++)
+    if (cmpii(gel(LD, i), Y) > 0) { ct = i - 1; break; }
+  return vecslice(L, 1, ct);
+}
+
+static GEN
+mymq2(long p)
+{
+  return mkvec2(stoi(p), gen_1);
+}
+
+static long
+mksnew(long q, long p, long s)
+{
+  if (q > 2) return s > 0 ? 10 : -1;
+  if (s == 0) return 0;
+  else if (s == p) return 1;
+  else if (s < 0) return -1;
+  else return 10;
+}
+
+static GEN
+makeCpq(long q, long p, GEN N, GEN field, long s)
+{
+  pari_sp av = avma;
+  GEN f, D, L = cgetg(1, t_VEC), Dfi = gen_0;
+  long i, snew, flp = 0, flq = 0;
+  if (q == p) pari_err_IMPL("makeCpq with p = q");
+  if (q > p) { long tmp = p; p = q; q = tmp; }
+  snew = mksnew(q, p, s); if (snew == 10) return gc_INT(av, gen_0);
+  if (field)
+  {
+    if (poldegree(field, -1) == p) { D = mkvec(nfdisc(field)); flp = 1; }
+    checkfield_i(field, q);
+    if (q == 2)
+    {
+      if (snew >= 0 && sturm(field) != 2 - 2*snew)
+        return gc_GEN(av, cgetg(1, t_VEC));
+    }
+    flq = 1; Dfi = absi(nfdisc(field));
+  }
+  if (!flp) { f = gel(cored(N, q), 1); D = divisors(f); }
+  for (i = 1; i < lg(D); i++)
+  {
+    GEN Dp = gel(D, i);
+    long lS;
+    if (isCp(Dp, p))
+    {
+      GEN cond = sqrtnint(Dp, p - 1), Q = divii(N, powis(Dp, q));
+      GEN S = cgetg(1, t_VEC), Dq, E;
+      long j;
+      if (smodis(cond, p) == 0) cond = gdivgs(cond, p);
+      E = divisors(cond);
+      for (j = 1; j < lg(E); j++)
+      {
+        GEN m = gel(E, j);
+        if (ispower(gmul(Q, powis(m, p - 1)), stoi(p), &Dq) && gequal(ggcd(Dq, Dp), powis(m, q - 1)))
+        {
+          if (!flq) S = gconcat(S, nflist(mymq2(q), absi(Dq), snew, NULL));
+          else if (gequal(Dq, Dfi)) S = gconcat(S, mkvec(field));
+        }
+      }
+      lS = lg(S);
+      if (lS > 1)
+      {
+        GEN Lp = nflist(mymq2(p), Dp, -1, NULL), T = cgetg(1, t_VEC);
+        for (j = 1; j < lg(Lp); j++)
+        {
+          GEN Lpj = gel(Lp, j), S2 = cgetg(lS, t_VEC);
+          long k;
+          for (k = 1; k < lS; k++)
+            gel(S2, k) = gel(compositum(Lpj, gel(S, k)), 1);
+          T = gconcat(T, S2);
+        }
+        L = gconcat(L, T);
+      }
+    }
+  }
+  if (s != -2) return gc_GEN(av, L);
+  if (q > 2) return gc_GEN(av, vecs((p*q-1)>>1, L));
+  return gc_GEN(av, sturmseparate(L, s, p*q));
+}
+
+static GEN
+makeCpqvec(long q, long p, GEN X, GEN Xinf, GEN field, long s)
+{
+  pari_sp av = avma;
+  GEN tmp, Lp, Lq, LqD, R = cgetg(1, t_VEC);
+  long i, snew, flp = 0, flq = 0;
+  if (q == p) pari_err_IMPL("makeCpq with p = q");
+  if (q > p) { long tmp = p; p = q; q = tmp; }
+  snew = mksnew(q, p, s); if (snew == 10) return gc_INT(av, gen_0);
+  if (field)
+  {
+    if (poldegree(field, -1) == p)
+    { Lp = mkvec(field); flp = 1; }
+    else
+    {
+      checkfield_i(field, q);
+      Lq = mkvec(field); flq = 1;
+      if (q == 2)
+      {
+        if (snew >= 0 && sturm(field) != 2 - 2*snew)
+          return gc_GEN(av, cgetg(1, t_VEC));
+      }
+    }
+  }
+  if (!flp)
+    Lp = nflist(mymq2(p), mkvec2(gen_1, sqrtnint(X, q)), -1, NULL);
+  if (!flq)
+    Lq = nflist(mymq2(q), mkvec2(gen_1, sqrtnint(X, p)), snew, NULL);
+  tmp = nfsort(Lq); Lq = gel(tmp, 1); LqD = gel(tmp, 2);
+  for (i = 1; i < lg(Lp); i++)
+  {
+    GEN S = cgetg(1, t_VEC), P = gel(Lp, i), Dp = nfdisc(P);
+    GEN cond = sqrtnint(Dp, p - 1), E;
+    long k;
+    if (smodis(cond, p) == 0) cond = gdivgs(cond, p);
+    E = divisors(cond);
+    for (k = 1; k < lg(E); k++)
+    {
+      GEN m = gel(E, k), mqm = gpowgs(m, q - 1), Dpq = gpowgs(Dp, q);
+      GEN lim = sqrtnint(divii(gmul(gpowgs(m, p - 1), X), Dpq), p);
+      GEN Lqsh = nfshort(Lq, LqD, lim);
+      long j;
+      for (j = 1; j < lg(Lqsh); j++)
+      {
+        GEN Q = gel(Lqsh, j), Dq = nfdisc(Q);
+        if (gequal(ggcd(Dp, Dq), mqm) && gcmp(gdiv(gmul(Dpq, gpowgs(Dq, p)), gpowgs(mqm, p - 1)), Xinf) >= 0)
+          S = gconcat(S, gel(compositum(P, Q), 1));
+      }
+    }
+    R = gconcat(R, S);
+  }
+  if (s != -2) return gc_GEN(av, R);
+  if (q > 2) return gc_GEN(av, vecs((p*q-1)>>1, R));
+  return gc_GEN(av, sturmseparate(R, s, p*q));
+}
+
+GEN
+makeCpqresolvent(long p, long q, GEN pol, long flag)
+{
+  pari_sp av = avma;
+  GEN Lq = nfsubfields0(pol, q, 1), Lp;
+  if (lg(Lq) != 2) pari_err(e_MISC, "incorrect pol in makeCpqresolvent");
+  if (!flag) return gc_GEN(av, gel(Lq, 1));
+  Lp = nfsubfields0(pol, p, 1);
+  if (lg(Lp) != 2) pari_err(e_MISC, "incorrect pol in makeCpqresolvent");
+  return gc_GEN(av, mkvec2(gel(Lq, 1), gel(Lp, 1)));
+}
+
+static GEN
+makeCpqsome(long p, long q, long s)
+{
+  pari_sp av = avma;
+  long i, j, snew = mksnew(q, p, s);
+  GEN Lp = nflist(mymq2(p), NULL, -1, NULL);
+  GEN Lq = nflist(mymq2(q), NULL, snew, NULL), S = cgetg(1, t_VEC);
+  for (i = 1; i < minss(4, lg(Lp)); i++)
+  {
+    GEN P = gel(Lp, i);
+    for (j = 1; j < minss(5, lg(Lq)); j++)
+      S = gconcat(S, gel(compositum(P, gel(Lq, j)), 1));
+  }
+  return gc_GEN(av, S);
+}
+
+/**********************************************************************/
 /*                            DL (ell prime)                          */
 /**********************************************************************/
 /* For metacyclic groups; assume G is Galois and non-abelian */
@@ -5101,10 +5309,19 @@ grouptranslate(const char *g, long *t, int QT)
     if (!strcmp(g, "D11")) { *t = 2; return 11; }
   }
   r = *g; ell = itos( strtoi(g + 1) );
-  if (ell >= 8 && uisprime(ell))
+  if (ell >= 8)
   {
-    if (r == 'C') { *t = 1; return ell; }
-    if (r == 'D') { *t = 2; return ell; }
+    GEN fa = factoru(ell), lpr = gel(fa, 1), liex = gel(fa, 2);
+    long lfa = lg(lpr);
+    if(lfa == 2 && liex[1] == 1)
+    {
+      if (r == 'C') { *t = 1; return ell; }
+      if (r == 'D') { *t = 2; return ell; }
+    }
+    if (lfa == 3 && liex[1] == 1 && liex[2] == 1)
+    {
+      if (r == 'C') { *t = lpr[2]; return lpr[1]; }
+    }
   }
   *t = 0; return 0;
 }
@@ -5135,6 +5352,14 @@ group_nTk(GEN g, long *t, int QT)
     {
       long v[] = { 0, 1, 1, 2, 5, 4, 13, 4, 0, 3 };
       return k <= v[n]? n: 0;
+    }
+    if (uisprime(n) && k <= 2) return n;
+    if (k != 1) return 0;
+    else
+    {
+      GEN fa = factoru(n), lpr = gel(fa, 1), liex = gel(fa, 2);
+      if (lg(fa) != 3 || liex[1] + liex[2] != 2) return 0;
+      *t = lpr[2]; return lpr[1];
     }
     return (uisprime(n) && k <= 2)? n: 0;
   }
@@ -5191,6 +5416,7 @@ nfmakenum(long n, long t, GEN N, GEN field, long s)
   {
     case 1: return makeCL(n, N, field, s);
     case 2: return makeDL(n, N, field, s);
+    default: return makeCpq(n, t, N, field, s);
   }
   return NULL;/*LCOV_EXCL_LINE*/
 }
@@ -5324,6 +5550,7 @@ nfmakevecnum(long n, long t, GEN X, GEN Xinf, GEN field, long s)
   {
     case 1: return makeCLvec(n, X, Xinf, field, s);
     case 2: return makeDLvec(n, X, Xinf, field, s);
+    default: return makeCpqvec(n, t, X, Xinf, field, s);
   }
   return NULL;/*LCOV_EXCL_LINE*/
 }
@@ -5391,6 +5618,7 @@ nfmakesome(long n, long t, long s)
     case 903: v = mkvecsmall5(LONG_MAX, 0, 0, 0, LONG_MAX); break;
   }
   if (!v) flag = uisprime(n) && t <= 2? t: 0;
+  if (!v && t >= 5) return makeCpqsome(t, n, s);
   if (s == -2)
   {
     long i, l = (n >> 1) + 2;
@@ -5450,7 +5678,7 @@ nflist(GEN GP, GEN N, long s, GEN field)
     pari_err(e_MISC, s, GP);
   }
   if (QT) return gc_GEN(av, nflistQT(n, t, varn(N)));
-  if (s > (n >> 1)) return cgetg(1, t_VEC);
+  if (s > ((t >= 5 ? n*t : n) >> 1)) return cgetg(1, t_VEC);
   if (!N) return gc_GEN(av, nfmakesome(n, t, s));
   switch(typ(N))
   {

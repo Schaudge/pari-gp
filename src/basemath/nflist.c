@@ -24,7 +24,8 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA. */
  * A462 = 6T6, S46P = 6T7, S46M = 6T8, C32C4 = 6T10, S462 = 6T11,
  * A56 = PSL25 = 6T12, C32D4 = 6T13,
  * C7 = 7T1, D7 = 7T2, M21 = 7T3, M42 = 7T4, C9 = 9T1, C3C3 = 9T2,
- * CL and DL for L prime. A5cond is A5 ordered by twist-minimal conductor.
+ * CL and DL for L prime, Cpq for n = pq product of two distinct primes.
+ * A5cond is A5 ordered by twist-minimal conductor.
  *
  * For each group G:
  * - makeG(GEN N, GEN F, long s, long prec):
@@ -44,6 +45,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA. */
 *
 * C_ell: f^(ell-1), conductor f; ell odd prime
 * D_ell: (Df^2)^((ell-1)/2), (f) = cond. over quad. subfield; ell odd prime
+* C_pq: disc(Dp)^qdisc(Dq)^p/gcd(Dp,Dq)^(p-1) if p < q.
 * C4: D^3f^2 (D sum of 2 squares); "conductor" Df
 * V4: D^2f^2 (D for any of the 3 max. subfields); conductor lcm(D1,D2)
 * D4: D^2f; "conductor" Df
@@ -2735,8 +2737,8 @@ makeCpq(long q, long p, GEN N, GEN field, long s)
         GEN m = gel(E, j);
         if (ispower(gmul(Q, powis(m, p - 1)), stoi(p), &Dq) && gequal(ggcd(Dq, Dp), powis(m, q - 1)))
         {
-          if (!flq) S = gconcat(S, nflist(mymq2(q), absi(Dq), snew, NULL));
-          else if (gequal(Dq, Dfi)) S = gconcat(S, mkvec(field));
+          if (!flq) S = shallowconcat(S, nflist(mymq2(q), absi(Dq), snew, NULL));
+          else if (gequal(Dq, Dfi)) S = shallowconcat(S, mkvec(field));
         }
       }
       lS = lg(S);
@@ -2749,9 +2751,9 @@ makeCpq(long q, long p, GEN N, GEN field, long s)
           long k;
           for (k = 1; k < lS; k++)
             gel(S2, k) = gel(compositum(Lpj, gel(S, k)), 1);
-          T = gconcat(T, S2);
+          T = shallowconcat(T, S2);
         }
-        L = gconcat(L, T);
+        L = shallowconcat(L, T);
       }
     }
   }
@@ -2809,14 +2811,14 @@ makeCpqvec(long q, long p, GEN X, GEN Xinf, GEN field, long s)
           S = gconcat(S, gel(compositum(P, Q), 1));
       }
     }
-    R = gconcat(R, S);
+    R = shallowconcat(R, S);
   }
   if (s != -2) return gc_GEN(av, R);
   if (q > 2) return gc_GEN(av, vecs((p*q-1)>>1, R));
   return gc_GEN(av, sturmseparate(R, s, p*q));
 }
 
-GEN
+static GEN
 makeCpqresolvent(long p, long q, GEN pol, long flag)
 {
   pari_sp av = avma;
@@ -5361,7 +5363,6 @@ group_nTk(GEN g, long *t, int QT)
       if (lg(fa) != 3 || liex[1] + liex[2] != 2) return 0;
       *t = lpr[2]; return lpr[1];
     }
-    return (uisprime(n) && k <= 2)? n: 0;
   }
   if (n <= 2) *t = -2; /* An */
   else if (k == L[n]) *t = -1; /* Sn */
@@ -5475,6 +5476,13 @@ nfresolvent_small(GEN pol, long flag)
   return gen_0;
 }
 
+GEN
+uispq(long d)
+{
+  GEN fa = factoru(d), liex = gel(fa, 2);
+  return lg(fa) == 3 && liex[1] == 1 && liex[2] == 1 ? gel(fa, 1) : NULL;
+}
+
 static GEN
 nfresolvent_i(GEN pol, long flag)
 {
@@ -5485,6 +5493,7 @@ nfresolvent_i(GEN pol, long flag)
   if (flag < 0 || flag > 3) pari_err_FLAG("nfresolvent");
   d = degpol(pol);
   if (d < 8) return nfresolvent_small(pol, flag);
+  if ((G = uispq(d))) return makeCpqresolvent(G[2], G[1], pol, flag);
   if (d != 9 && !uisprime(d)) return gen_0;
   G = galoisinit(pol, NULL);
   if (typ(G) != t_INT)
@@ -5674,7 +5683,8 @@ nflist(GEN GP, GEN N, long s, GEN field)
   \"C6\"=[6,1], \"D6\"=[6,2], [6,3], [6,4],..., [6,13];\n\
   \"C7\"=[7,1], \"D7\"=[7,2], \"M21\"=[7,3], \"M42\"=[7,4];\n\
   \"C9\"=[9,1], [9,2], \"D9\"=[9,3].\"\n\
-  Also supported are \"Cp\"=[p,1] and \"Dp\"=[p,2] for any odd prime p";
+  Also supported are \"Cp\"=[p,1] and \"Dp\"=[p,2] for any odd prime p,\n\
+  and \"Cn\"=[n,1] when n is a product of two distinct primes";
     pari_err(e_MISC, s, GP);
   }
   if (QT) return gc_GEN(av, nflistQT(n, t, varn(N)));

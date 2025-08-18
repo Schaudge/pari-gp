@@ -914,6 +914,17 @@ omega_N_D(GEN faN, ulong D)
   return w;
 }
 
+static long
+get_w(long D)
+{
+  switch(D)
+  {
+    case -3: return 3; break;
+    case -4: return 2; break;
+    default: return 1;
+  }
+}
+
 static GEN
 heegner_indexmultD(GEN faN, GEN a, long D, GEN sqrtD)
 {
@@ -1421,7 +1432,7 @@ ellheegner(GEN E)
 /* ellheegnertwist */
 
 static void
-remplirliste(GEN Q, GEN D, GEN b, GEN d, GEN P, GEN L)
+listfilltwist(GEN Q, GEN D, GEN b, GEN d, GEN P, GEN L)
 {
   long k, l = lg(L);
   GEN a = mulii(d,Q), c = diviiexact(subii(sqri(b), D), shifti(a, 2));
@@ -1444,7 +1455,7 @@ remplirliste(GEN Q, GEN D, GEN b, GEN d, GEN P, GEN L)
 }
 
 static GEN
-listeheegner(GEN Q, GEN D, GEN P, GEN Dt)
+listheegnertwist(GEN Q, GEN D, GEN P, GEN Dt)
 {
   long i, k1;
   GEN b = Zn_sqrt(D, shifti(Q, 2));
@@ -1459,7 +1470,7 @@ listeheegner(GEN Q, GEN D, GEN P, GEN Dt)
     {
       GEN d = gel(di, i);
       if (!is_pm1(gcdii(d, Dt))) continue;
-      remplirliste(Q, D, bk1, d, P, L);
+      listfilltwist(Q, D, bk1, d, P, L);
     }
   }
   for (i = 1; i <= h; i++)
@@ -1647,7 +1658,7 @@ findpoint(GEN E, GEN N, GEN D, GEN Dt, GEN f, long manin)
   GEN AL, LH, EDt, ET, tam, faN;
   AL = diviiexact(N,f);
   if (!Zn_issquare(D,shifti(AL,2))) pari_err_BUG("findpoint");
-  LH = listeheegner(AL, D, f, Dt);
+  LH = listheegnertwist(AL, D, f, Dt);
   EDt = elltwist(E, Dt); ET= elltors(EDt);
   tam = elltamagawa(EDt); faN = Z_factor(mulii(N,sqri(Dt)));
   for (prec = DEFAULTPREC ;;prec*=2)
@@ -1656,10 +1667,11 @@ findpoint(GEN E, GEN N, GEN D, GEN Dt, GEN f, long manin)
     GEN L = listepoints(D, LH, prec+EXTRAPREC64);
     long nb = ceil(prec*log(2)/rtodbl(gmul(Pi2n(1, prec),minimag(L))));
     GEN an = ellanQ_zv(E, nb);
-    GEN z = sumheegner(an, L, prec+EXTRAPREC64);
+    GEN z = sumheegner(an, L, prec);
     long i, lD;
     z = gmulgs(real_i(gdiv(z, gsqrt(Dt, prec))), 2*manin);
     M = mulis(shifti(tam, omega_N_D(faN,-itos(D))), manin);
+    M = mulis(M, get_w(itos_or_0(Dt)));
     dv = divisors(M); lD = lg(dv);
     for (i = 1; i < lD; i++)
     {
@@ -1668,7 +1680,7 @@ findpoint(GEN E, GEN N, GEN D, GEN Dt, GEN f, long manin)
       {
         GEN P = finddivis(EDt, T, z, d, prec);
         if (!P) continue;
-        if (signe(ellorder(EDt, P, NULL))) { if (i==1) { err_printf("D:%Ps oo ",D); return NULL; } }
+        if (signe(ellorder(EDt, P, NULL))) { if (i==1) { err_printf("D:%Ps %Ps:oo ",D,z); return NULL; } }
         else { err_printf("[D:%Ps %ld/%Ps] ", D, d, M); return P; }
       }
     }
@@ -1679,8 +1691,9 @@ GEN
 ellheegnertwist(GEN E, GEN d)
 {
   pari_sp av = avma;
-  GEN Et, Ed, iso, N, D = gen_0, P, f, g, F;
+  GEN Et, Ed, iso, N, D = gen_0, P, f, f2, g, F;
   long m;
+  checkell(E);
   if (d)
   {
     if (typ(d) != t_INT)
@@ -1696,17 +1709,17 @@ ellheegnertwist(GEN E, GEN d)
   Ed = elltwist(E,d);
   ellanal_globalred_all(E, NULL, &N, NULL);
   iso = ellisisom(Et, Ed);
-  f = gcdii(N,d);
+  f = gcdii(N,d); f2 = sqri(f);
   g = diviiexact(absi(d), gcdii(d, sqri(f)));
   F = Z_factor(shifti(diviiexact(N, f), 2));
   for (;;)
   {
     for (;;)
     {
-      D = subii(D,g);
+      D = subii(D, g);
       if (Mod4(D)<=1 && Zn_issquare(D, F))
       {
-        GEN r, q = dvmdii(mulii(coredisc(D), sqri(f)), d, &r);
+        GEN r, q = dvmdii(mulii(coredisc(D), f2), d, &r);
         if (signe(r)==0 && Mod4(q)<=1) break;
       }
     }
